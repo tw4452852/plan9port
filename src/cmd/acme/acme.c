@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <u.h>
 #include <libc.h>
 #include <draw.h>
@@ -39,22 +40,40 @@ Rune	snarfrune[NSnarf+1];
 
 static char *menu2str[] = {
 	">grg",
-	"als_def",
-	"als_refs",
+	"als_def %ld %ld",
+	"als_refs %ld %ld",
 	"als_restart",
-	"als_impls",
+	"als_impls %ld %ld",
 	"d",
 	"gf",
 	">def",
 	"current_line",
-	"gb",
-	nil
+	"gb $samfile %ld",
 };
 
+static char line_buffer[128];
+static Text *current_t;
+static char* gen_menu_item(int i)
+{
+	char *p;
+
+	if (i >= sizeof(menu2str)/sizeof(menu2str[0])) {
+		return nil;
+	}
+	p = menu2str[i];
+
+	assert(current_t);
+	assert(current_t->w);
+
+	long l, c;
+	l = nlcount(current_t, 0, current_t->w->body.q0, &c);
+	sprintf(line_buffer, p, l, c);
+	return line_buffer;
+}
 
 static Menu menu2 =
 {
-	menu2str
+	.gen = gen_menu_item,
 };
 
 
@@ -704,6 +723,7 @@ mousethread(void *v)
 						activewin = t->w;
 				}else if(m.buttons & 2){
 					if ((m.buttons & (1<<16)) && (t->what==Body)) { // modifier pressed
+					    current_t = t;
 						int menu = menuhit(2, mousectl, &menu2, nil);
 						if(menu != -1){
 							Runestr dir = dirname(t, nil, 0);
@@ -712,11 +732,10 @@ mousethread(void *v)
 								dir.r = nil;
 								dir.nr = 0;
 							}
-							char *cmd = emalloc(strlen(menu2str[menu])+1);
-							sprint(cmd, "%s", menu2str[menu]);
+							char *cmd = gen_menu_item(menu);
 							if(t->w)
 								incref(&t->w->ref);
-							run(t->w, cmd, dir.r, dir.nr, TRUE, nil, nil, FALSE);
+							run(t->w, strdup(cmd), dir.r, dir.nr, TRUE, nil, nil, FALSE);
 						}
 					} else {
 						if(textselect2(t, &q0, &q1, &argt))
