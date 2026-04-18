@@ -6,6 +6,7 @@
 Font		*mediumfont;
 Image 	*back;
 int 		left_s;
+int		xoff = 0, yoff = 0;
 
 void
 redraw(Image *screen)
@@ -15,7 +16,7 @@ redraw(Image *screen)
 	char buf[16];
 
 	r = screen->r;
-	c = divpt(addpt(r.min, r.max), 2);
+	c = addpt(r.min, Pt(xoff, yoff));
 
 	draw(screen, screen->r, back, nil, ZP);
 
@@ -36,7 +37,7 @@ eresized(int new)
 void
 usage(void)
 {
-	fprint(2, "usage: stats [-F font] [-P period_in_minutes]\n" );
+	fprint(2, "usage: stats [-F font] [-P period_in_minutes] [-O x_offset,y_offset\n" );
 	exit(1);
 }
 
@@ -51,7 +52,7 @@ main(int argc, char **argv)
 	int key, timer;
 	int i, t;
 	int period = 30 * 60;
-	char *s;
+	char *s, *p;
 	int pause = 0;
 	char *cmd = nil;
 
@@ -66,6 +67,19 @@ main(int argc, char **argv)
 		i = atoi(s);
 		if(i > 0)
 			period = i * 60;
+		break;
+	case 'O':
+		s = ARGF();
+		if(s == nil)
+			usage();
+		p = strchr(s, ',');
+		if (p == nil)
+			usage();
+		*p = 0;
+		xoff = atoi(s);
+		yoff = atoi(p+1);
+		if(xoff < 0 || yoff < 0)
+			usage();
 		break;
 	default:
 		usage();
