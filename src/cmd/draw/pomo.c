@@ -50,7 +50,7 @@ main(int argc, char **argv)
 	Menu menu;
 	char *mstr[] = {"exit", 0};
 	int key, timer;
-	int i, t;
+	int i, t, len;
 	int period = 30 * 60;
 	char *s, *p;
 	int pause = 0;
@@ -85,9 +85,22 @@ main(int argc, char **argv)
 		usage();
 	}ARGEND
 
-	while (*argv) {
-		cmd = realloc(cmd, strlen(*argv)+1+1);
-		strcpy(cmd, *argv++);
+	// Join the rest arguments with space
+	if (argc > 0) {
+		len = 0;
+		for (i = 0; i < argc; i++)
+			len += strlen(argv[i]) + 1;
+		p = malloc(len);
+		if (p == nil)
+			sysfatal("allocate %d memory failed", len);
+		cmd = p;
+
+		for (i = 0; i < argc; i++) {
+			len = strlen(argv[i]);
+			memcpy(p, argv[i], len);
+			p += len;
+			*p++ = (i == argc - 1) ? 0 : ' ';
+		}
 	}
 
 	if (initdraw(0, 0, "pomo") < 0)
