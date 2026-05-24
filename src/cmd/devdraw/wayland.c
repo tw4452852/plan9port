@@ -34,6 +34,7 @@ struct WaylandBuffer {
 	int size;
 	char *data;
 	struct wl_buffer* wl_buffer;
+	int busy;
 };
 typedef struct WaylandBuffer WaylandBuffer;
 
@@ -103,12 +104,6 @@ static char my_appid[32];
 int wl_output_scale_factor = 1;
 int entered_gfx_loop = 0;
 
-// A xrgb888 buffer which is attached to the wl_surface.
-// When drawing, we give ownership of the buffer's memory to the compositor.
-// The compositor notifies us asynchronously when it is done reading the buffer.
-// In the case that we need to draw (rpc_flush) before the buffer is ready,
-// we mark the changes pending for future draws.
-static struct WaylandBuffer *xrgb8888_buffer = NULL;
 struct change {
 	struct change *next;
 	Rectangle r;
@@ -402,36 +397,6 @@ static void wl_buffer_release(void *data, struct wl_buffer *wl_buffer) {
 		return;
 	}
 
-	Client* c = data;
-	WaylandClient *wl = (WaylandClient*) c->view;
-
-	if (pending_changes_head.next) {
-		if (wl->current_buffer->wl_buffer != wl_buffer) {
-			sysfatal("current_buffer is %p, but old buffer[%p] is released\n",
-				wl->current_buffer->wl_buffer, wl_buffer);
-		}
-		wl_surface_attach(wl->wl_surface, wl_buffer, 0, 0);
-		// Apply pending changes
-		while (pending_changes_head.next) {
-			struct change *change = pending_changes_head.next;
-			pending_changes_head.next = change->next;
-			Rectangle r = change->r;
-			char *p = change->pixels;
-			int stride = Dx(wl->memimage->r) * 4;
-
-			for (int i = 0; i < Dy(r); i++) {
-				int offset = (i + r.min.y)*stride + r.min.x * 4;
-				memcpy(wl->current_buffer->data + offset, p, Dx(r) * 4);
-				p += Dx(r) * 4;
-			}
-			wl_surface_damage_buffer(wl->wl_surface, r.min.x, r.min.y, Dx(r), Dy(r));
-			free(change);
-		}
-		wl_surface_commit(wl->wl_surface);
-	} else {
-		// Give ownership back to us
-		xrgb8888_buffer = wl->current_buffer;
-	};
 	qunlock(&wayland_lock);
 }
 
@@ -480,8 +445,8 @@ void xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_toplevel,
 	c->mouserect = r;
 
 	delete_buffer(wl->current_buffer);
-	wl->current_buffer = xrgb8888_buffer = new_buffer(width, height, WL_SHM_FORMAT_XRGB8888);
-	wl_buffer_add_listener(xrgb8888_buffer->wl_buffer, &wl_buffer_listener, c);
+	wl->current_buffer = new_buffer(width, height, WL_SHM_FORMAT_XRGB8888);
+	wl_buffer_add_listener(wl->current_buffer->wl_buffer, &wl_buffer_listener, c);
 
 	// Purge any pending old changes
 	while (pending_changes_head.next) {
@@ -505,13 +470,44 @@ static const struct xdg_toplevel_listener xdg_toplevel_listener = {
 	.close = xdg_toplevel_close,
 };
 
+static const struct wl_callback_listener wl_callback_listener;
 // The callback is called per-frame.
 static void wl_callback_done(void *data, struct wl_callback *wl_callback, uint32_t time) {
 	Client* c = data;
 	WaylandClient *wl = (WaylandClient*) c->view;
 	qlock(&wayland_lock);
 
-	// Nothing to do now
+	wl_callback_destroy(wl_callback);
+
+	if (pending_changes_head.next) {
+		wl_surface_attach(wl->wl_surface, wl->current_buffer->wl_buffer, 0, 0);
+		// Apply pending changes
+		while (pending_changes_head.next) {
+			struct change *change = pending_changes_head.next;
+			pending_changes_head.next = change->next;
+			Rectangle r = change->r;
+			char *p = change->pixels;
+			int stride = Dx(wl->memimage->r) * 4;
+
+			for (int i = 0; i < Dy(r); i++) {
+				int offset = (i + r.min.y)*stride + r.min.x * 4;
+				memcpy(wl->current_buffer->data + offset, p, Dx(r) * 4);
+				p += Dx(r) * 4;
+			}
+			wl_surface_damage_buffer(wl->wl_surface, r.min.x, r.min.y, Dx(r), Dy(r));
+			free(change);
+		}
+
+		//Request another callback for the next frame.
+		wl_callback = wl_surface_frame(wl->wl_surface);
+		wl_callback_add_listener(wl_callback, &wl_callback_listener, c);
+
+		wl_surface_commit(wl->wl_surface);
+		wl->current_buffer->busy = 1;
+	} else {
+		// Give ownership back to us
+		wl->current_buffer->busy = 0;
+	};
 
 	qunlock(&wayland_lock);
 }
@@ -1060,16 +1056,17 @@ static void rpc_flush(Client *c, Rectangle r) {
 	int offset = r.min.y*stride + r.min.x * 4;
 	qlock(&wayland_lock);
 
-	if (xrgb8888_buffer) {
+	if (!wl->current_buffer->busy) {
 		for (int i = 0; i < Dy(r); i++) {
-			memcpy(xrgb8888_buffer->data + offset, (char *)wl->memimage->data->bdata + offset, Dx(r) * 4);
+			memcpy(wl->current_buffer->data + offset, (char *)wl->memimage->data->bdata + offset, Dx(r) * 4);
 			offset += stride;
 		}
-		wl_surface_attach(wl->wl_surface, xrgb8888_buffer->wl_buffer, 0, 0);
+		wl_surface_attach(wl->wl_surface, wl->current_buffer->wl_buffer, 0, 0);
 		wl_surface_damage_buffer(wl->wl_surface, r.min.x, r.min.y, Dx(r), Dy(r));
+		wl_callback_add_listener(wl_surface_frame(wl->wl_surface), &wl_callback_listener, c);
 		wl_surface_commit(wl->wl_surface);
 		wl_display_flush(wl_display);
-		xrgb8888_buffer = NULL;
+		wl->current_buffer->busy = 1;
 	} else {
 		// Remove any pending changes that will be overwritten by this change
 		if (pending_changes_head.next) {
@@ -1172,8 +1169,8 @@ Memimage *rpc_attach(Client *c, char *label, char *winsize) {
 	int h = 480*wl_output_scale_factor;
 	Rectangle r = Rect(0, 0, w, h);
 	wl->memimage = _allocmemimage(r, XRGB32);
-	wl->current_buffer = xrgb8888_buffer = new_buffer(w, h, WL_SHM_FORMAT_XRGB8888);
-	wl_buffer_add_listener(xrgb8888_buffer->wl_buffer, &wl_buffer_listener, c);
+	wl->current_buffer = new_buffer(w, h, WL_SHM_FORMAT_XRGB8888);
+	wl_buffer_add_listener(wl->current_buffer->wl_buffer, &wl_buffer_listener, c);
 	c->mouserect = r;
 	c->displaydpi = 110 * wl_output_scale_factor;
 	wl_surface_set_buffer_scale(wl->wl_surface, wl_output_scale_factor);
