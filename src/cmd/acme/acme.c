@@ -40,15 +40,16 @@ Rune	snarfrune[NSnarf+1];
 
 static char *menu2str[] = {
 	">grg",
-	"als_def %ld %ld",
-	"als_refs %ld %ld",
+	"als_def %L %C",
+	"als_refs %L %C",
 	"als_restart",
-	"als_impls %ld %ld",
+	"als_impls %L %C",
 	"d",
+	"haredoc -n %S",
 	"gf",
 	">def",
 	"current_line",
-	"gb $samfile %ld",
+	"gb $samfile %L",
 };
 
 static char line_buffer[128];
@@ -67,7 +68,31 @@ static char* gen_menu_item(int i)
 
 	long l, c;
 	l = nlcount(current_t, 0, current_t->w->body.q0, &c);
-	sprintf(line_buffer, p, l, c);
+
+	int n = 0;
+	while (1) {
+		if (!strncmp("%C", p, 2)) {
+			n += sprintf(&line_buffer[0] + n, "%ld", c);
+			p += 2;
+		} else if (!strncmp("%L", p, 2)) {
+			n += sprintf(&line_buffer[0] + n, "%ld", l);
+			p += 2;
+		} else if (!strncmp("%S", p, 2)) {
+			char *sel;
+			getbytearg(seltext, FALSE, FALSE, &sel);
+			n += sprintf(&line_buffer[0] + n, "%s", sel);
+			p += 2;
+			free(sel);
+		} else {
+			line_buffer[n++] = *p++;
+		}
+
+		assert(n < sizeof(line_buffer));
+
+		if (*p == 0)
+			break;
+	}
+	line_buffer[n] = 0;
 	return line_buffer;
 }
 
