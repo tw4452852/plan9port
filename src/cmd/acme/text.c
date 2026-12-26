@@ -827,9 +827,9 @@ texttype(Text *t, Rune r)
 		if (r == (KF|1)) {
 			sprint(cmd, "gt f");
 		} else if (r == 0x06) {
-			sprint(cmd, "gt bash -c 'elvish $HOME/MyRoot/scripts/search_in_acme_window.elv'");
+			sprint(cmd, "gt search_in_current_acme_window");
 		} else if (r == (KF|12)) {
-			sprint(cmd, "gt bash -c 'elvish $HOME/MyRoot/scripts/select_acme_windows.elv'");
+			sprint(cmd, "gt select_acme_window");
 		}
 		incref(&t->w->ref);
 		run(t->w, cmd, dir.r, dir.nr, TRUE, nil, nil, FALSE);
