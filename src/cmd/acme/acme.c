@@ -46,7 +46,6 @@ static char *menu2str[] = {
 	"als_impls %L %C",
 	"d",
 	"haredoc -n %S",
-	"gf",
 	">def",
 	"current_line",
 	"gb $samfile %L",
