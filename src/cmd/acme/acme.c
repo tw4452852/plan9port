@@ -47,7 +47,7 @@ static char *menu2str[] = {
 	"d",
 	"haredoc -n %S",
 	">def",
-	"current_line",
+	"Edit =",
 	"gb $samfile %L",
 };
 
@@ -759,7 +759,13 @@ mousethread(void *v)
 							char *cmd = gen_menu_item(menu);
 							if(t->w)
 								incref(&t->w->ref);
-							run(t->w, strdup(cmd), dir.r, dir.nr, TRUE, nil, nil, FALSE);
+
+							if (strncmp(cmd, "Edit ", 5) == 0) {
+								Rune rb[256];
+								int n = runesnprint(rb, sizeof(rb), "%s", cmd + 4);
+								editcmd(t, rb, n);
+							} else
+								run(t->w, strdup(cmd), dir.r, dir.nr, TRUE, nil, nil, FALSE);
 						}
 					} else {
 						if(textselect2(t, &q0, &q1, &argt))
